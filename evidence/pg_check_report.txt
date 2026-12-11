@@ -1,0 +1,119 @@
+====================================================================================================
+PostgreSQL:  PostgreSQL 16.2 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 10.2.1 20210130 (Red Hat 10.2.1-11), 64-bit
+Дата замеров: 2026-12-08, набор данных: основной (03) + нагрузочный (06)
+====================================================================================================
+01_create_database.sql -> rc=0 
+02_schema.sql -> rc=0 psql:/home/z/my-project/download/UP_11_01_Шарнилов/sql/02_schema.sql:36: NOTICE:  table "order_parts" does not exist, skipping
+psql:/home/z/my-project/download/
+search_path в новой сессии:  service_center, public
+таблицы схемы service_center: count ----------------+-------
+03_seed.sql -> rc=0; контроль состава:
+INSERT 0 6
+INSERT 0 15
+INSERT 0 20
+INSERT 0 30
+INSERT 0 5
+INSERT 0 10
+INSERT 0 50
+INSERT 0 100
+INSERT 0 45
+  object_name   | rows_count 
+----------------+------------
+ suppliers      |          6
+ parts          |         15
+ clients        |         20
+ cars           |         30
+ employees      |          5
+ services       |         10
+ orders         |         50
+ order_services |        100
+ order_parts    |         45
+(9 rows)
+04_queries.sql (Q01-Q10) -> rc=0 
+05_dml_transactions.sql (D01-D04) -> rc=0 
+06_benchmark_data.sql -> rc=0; контроль объёма:
+BEGIN
+CREATE TABLE
+INSERT 0 180
+INSERT 0 10000
+INSERT 0 10000
+INSERT 0 10000
+INSERT 0 5000
+DROP TABLE
+COMMIT
+  object_name   | rows_count 
+----------------+------------
+ orders         |      10050
+ order_services |      20100
+ order_parts    |       5045
+(3 rows)
+plans_before.txt сохранён (2 плана)
+07_indexes.sql -> rc=0 
+индексы: idx_clients_last_name, idx_order_parts_order_id, idx_order_services_order_id, idx_orders_accepted_at, idx_orders_status_accepted, idx_orders_status_planned, (6 rows)
+plans_after.txt сохранён; результаты: B1=285, B2=3359
+08_roles.sql -> rc=0 
+флаги повышенных прав (ожидаются false):
+    sharnilov_operator | f        | f           | f
+    sharnilov_observer | f        | f           | f
+   (2 rows)
+
+Проверка прав под ролью sharnilov_operator (отдельные подключения):
+  SELECT clients -> OK (    20)
+  INSERT orders -> OK (разрешено)
+  INSERT order_services -> OK (разрешено)
+  UPDATE orders -> OK (разрешено)
+  [operator DELETE orders] -> ОТКАЗ (ожидаемо): ERROR:  permission denied for table orders
+  [operator UPDATE services (справочник)] -> ОТКАЗ (ожидаемо): ERROR:  permission denied for table services
+  [operator INSERT services (справочник)] -> ОТКАЗ (ожидаемо): ERROR:  permission denied for table services
+  [operator CREATE TABLE (DDL)] -> ОТКАЗ (ожидаемо): ERROR:  permission denied for schema service_center
+  [operator DROP TABLE] -> ОТКАЗ (ожидаемо): ERROR:  must be owner of table order_parts
+
+Проверка прав под ролью sharnilov_observer:
+  SELECT orders -> OK
+  [observer INSERT orders] -> ОТКАЗ (ожидаемо): ERROR:  permission denied for table orders
+  [observer UPDATE orders] -> ОТКАЗ (ожидаемо): ERROR:  permission denied for table orders
+  [observer DELETE orders] -> ОТКАЗ (ожидаемо): ERROR:  permission denied for table orders
+  [observer CREATE TABLE] -> ОТКАЗ (ожидаемо): ERROR:  permission denied for schema service_center
+
+Проверка изоляции PUBLIC (новая роль без явных прав):
+  [public-роль CONNECT к service_center_db] -> ОТКАЗ (ожидаемо): psql: error: connection to server on socket "/home/z/my-project/pgdata/.s.PGSQL.5432" failed: FATAL:  permission denied for database "service_center_d
+
+Негативные проверки ограничений (реальные сообщения PostgreSQL):
+  [ОТКАЗ] FK: заказ с несуществующим автомобилем: ERROR:  insert or update on table "orders" violates foreign key constraint "orders_car_id_fkey"
+  [ОТКАЗ] FK: позиция с несуществующим заказом: ERROR:  insert or update on table "order_services" violates foreign key constraint "order_services_order_id_fkey"
+  [ОТКАЗ] UNIQUE: дубликат телефона клиента: ERROR:  duplicate key value violates unique constraint "clients_phone_key"
+  [ОТКАЗ] UNIQUE: дубликат VIN: ERROR:  duplicate key value violates unique constraint "cars_vin_key"
+  [ОТКАЗ] CHECK: недопустимый статус: ERROR:  new row for relation "orders" violates check constraint "orders_status_check"
+  [ОТКАЗ] CHECK: завершённый заказ без даты завершения: ERROR:  new row for relation "orders" violates check constraint "chk_orders_completed"
+  [ОТКАЗ] CHECK: дата завершения раньше даты приёма: ERROR:  new row for relation "orders" violates check constraint "chk_orders_dates"
+  [ОТКАЗ] CHECK: отрицательная цена услуги: ERROR:  new row for relation "services" violates check constraint "services_price_check"
+  [ОТКАЗ] CHECK: нулевое количество позиции: ERROR:  new row for relation "order_services" violates check constraint "order_services_quantity_check"
+  [ОТКАЗ] CHECK: недопустимый год выпуска: ERROR:  new row for relation "cars" violates check constraint "cars_year_of_manufacture_check"
+  [ОТКАЗ] NOT NULL: заказ без описания проблемы: ERROR:  null value in column "problem_description" of relation "orders" violates not-null constraint
+
+Резервное копирование и восстановление:
+  pg_dump -> rc=0, 1751077 байт 
+  восстановление в service_center_restore_test -> rc=0 
+  сверка записей после восстановления:
+clients | cars | employees | services | orders | order_services | order_parts | parts | suppliers 
+---------+------+-----------+----------+--------+----------------+-------------+-------+-----------
+      20 |   30 |         5 |       10 |  10050 |          20100 |        5045 |    15 |         6
+(1 row)
+  индексы idx_* после восстановления:      6
+  ограничений (PK/FK/UNIQUE/CHECK) после восстановления:     38
+  тестовая база восстановления удалена, оригинал не менялся
+
+ИТОГ: конвейер PostgreSQL завершён успешно.
+
+Негативные проверки (полные сообщения):
+  FK: заказ с несуществующим автомобилем: ERROR:  insert or update on table "orders" violates foreign key constraint "orders_car_id_fkey"
+  FK: позиция с несуществующим заказом: ERROR:  insert or update on table "order_services" violates foreign key constraint "order_services_order_id_fkey"
+  UNIQUE: дубликат телефона клиента: ERROR:  duplicate key value violates unique constraint "clients_phone_key"
+  UNIQUE: дубликат VIN: ERROR:  duplicate key value violates unique constraint "cars_vin_key"
+  CHECK: недопустимый статус: ERROR:  new row for relation "orders" violates check constraint "orders_status_check"
+  CHECK: завершённый заказ без даты завершения: ERROR:  new row for relation "orders" violates check constraint "chk_orders_completed"
+  CHECK: дата завершения раньше даты приёма: ERROR:  new row for relation "orders" violates check constraint "chk_orders_dates"
+  CHECK: отрицательная цена услуги: ERROR:  new row for relation "services" violates check constraint "services_price_check"
+  CHECK: нулевое количество позиции: ERROR:  new row for relation "order_services" violates check constraint "order_services_quantity_check"
+  CHECK: недопустимый год выпуска: ERROR:  new row for relation "cars" violates check constraint "cars_year_of_manufacture_check"
+  NOT NULL: заказ без описания проблемы: ERROR:  null value in column "problem_description" of relation "orders" violates not-null constraint

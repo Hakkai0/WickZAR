@@ -1,0 +1,45 @@
+====================================================================================================
+Планы выполнения ПОСЛЕ создания дополнительных индексов (07_indexes.sql) и повторного ANALYZE
+СУБД:  PostgreSQL 16.2 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 10.2.1 20210130 (Red Hat 10.2.1-11), 64-bit
+Дата: 2026-12-08; набор данных не менялся; условия запросов те же
+====================================================================================================
+Сверка результатов до/после (должны совпадать):
+    B1: 285;  B2: 3359
+
+--- B1 ---
+QUERY PLAN                                                                
+------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=192.52..192.53 rows=1 width=8) (actual time=0.325..0.325 rows=1 loops=1)
+   Buffers: shared hit=171 read=2
+   ->  Bitmap Heap Scan on orders  (cost=10.33..191.78 rows=299 width=0) (actual time=0.052..0.310 rows=285 loops=1)
+         Recheck Cond: ((accepted_at >= '2025-11-15'::date) AND (accepted_at <= '2025-12-15'::date))
+         Filter: ((status)::text = ANY ('{accepted,in_progress}'::text[]))
+         Rows Removed by Filter: 286
+         Heap Blocks: exact=171
+         Buffers: shared hit=171 read=2
+         ->  Bitmap Index Scan on idx_orders_accepted_at  (cost=0.00..10.25 rows=597 width=0) (actual time=0.031..0.031 rows=571 loops=1)
+               Index Cond: ((accepted_at >= '2025-11-15'::date) AND (accepted_at <= '2025-12-15'::date))
+               Buffers: shared read=2
+ Planning:
+   Buffers: shared hit=188 read=3
+ Planning Time: 0.382 ms
+ Execution Time: 0.351 ms
+(15 rows)
+
+--- B2 ---
+QUERY PLAN                                                                   
+-----------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=303.17..303.18 rows=1 width=8) (actual time=0.785..0.786 rows=1 loops=1)
+   Buffers: shared hit=175 read=6
+   ->  Bitmap Heap Scan on orders  (cost=58.39..293.95 rows=3689 width=0) (actual time=0.177..0.639 rows=3359 loops=1)
+         Recheck Cond: (((status)::text = ANY ('{accepted,in_progress}'::text[])) AND (planned_completion_date < CURRENT_DATE))
+         Heap Blocks: exact=171
+         Buffers: shared hit=175 read=6
+         ->  Bitmap Index Scan on idx_orders_status_planned  (cost=0.00..57.47 rows=3689 width=0) (actual time=0.154..0.154 rows=3359 loops=1)
+               Index Cond: (((status)::text = ANY ('{accepted,in_progress}'::text[])) AND (planned_completion_date < CURRENT_DATE))
+               Buffers: shared hit=4 read=6
+ Planning:
+   Buffers: shared hit=180
+ Planning Time: 0.353 ms
+ Execution Time: 0.811 ms
+(13 rows)

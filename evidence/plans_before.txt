@@ -1,0 +1,39 @@
+====================================================================================================
+Планы выполнения ДО создания дополнительных индексов (07_indexes.sql ещё не выполнялся)
+СУБД:  PostgreSQL 16.2 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 10.2.1 20210130 (Red Hat 10.2.1-11), 64-bit
+Дата: 2026-12-08; набор: 10 050 заказов (03_seed + 06_benchmark); статистика обновлена ANALYZE
+Замер B1 — условия запроса Q01 (агрегированы для компактности):
+    SELECT COUNT(*) FROM orders WHERE status IN ('accepted','in_progress') AND accepted_at BETWEEN '2025-11-15' AND '2025-12-15';
+Замер B2 — условия запроса Q08:
+    SELECT COUNT(*) FROM orders WHERE status IN ('accepted','in_progress') AND planned_completion_date < CURRENT_DATE;
+====================================================================================================
+
+--- B1 ---
+QUERY PLAN                                                                          
+-------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=347.62..347.63 rows=1 width=8) (actual time=1.191..1.192 rows=1 loops=1)
+   Buffers: shared hit=171
+   ->  Seq Scan on orders  (cost=0.00..346.88 rows=299 width=0) (actual time=0.007..1.173 rows=285 loops=1)
+         Filter: (((status)::text = ANY ('{accepted,in_progress}'::text[])) AND (accepted_at >= '2025-11-15'::date) AND (accepted_at <= '2025-12-15'::date))
+         Rows Removed by Filter: 9765
+         Buffers: shared hit=171
+ Planning:
+   Buffers: shared hit=125
+ Planning Time: 0.331 ms
+ Execution Time: 1.213 ms
+(10 rows)
+
+--- B2 ---
+QUERY PLAN                                                        
+--------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=356.10..356.11 rows=1 width=8) (actual time=1.386..1.387 rows=1 loops=1)
+   Buffers: shared hit=171
+   ->  Seq Scan on orders  (cost=0.00..346.88 rows=3689 width=0) (actual time=0.007..1.241 rows=3359 loops=1)
+         Filter: (((status)::text = ANY ('{accepted,in_progress}'::text[])) AND (planned_completion_date < CURRENT_DATE))
+         Rows Removed by Filter: 6691
+         Buffers: shared hit=171
+ Planning:
+   Buffers: shared hit=119
+ Planning Time: 0.249 ms
+ Execution Time: 1.403 ms
+(10 rows)
